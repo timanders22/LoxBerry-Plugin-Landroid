@@ -85,7 +85,7 @@ foreach ($ld_stand ? $ld_stand : array(1 => ld_state(1, $ld_dienst)) as $n => $s
     $sigf = ld_tmpdir() . '/mqtt_sig_' . $n . '.txt';
     $beat = ld_tmpdir() . '/mqtt_beat_' . $n;
     $old = is_file($sigf) ? (string) file_get_contents($sigf) : '';
-    $ld_voll = !$ld_sofort && (!is_file($beat) || time() - filemtime($beat) > 1800);
+    $ld_voll = !$ld_sofort && (!is_file($beat) || abs(time() - filemtime($beat)) > 1800);
     $ld_art = $ld_voll ? 'voll' : ($sig !== $old ? 'aenderung' : '');
     if ($ld_art !== '' && ld_mqtt_publish($st, $n, $ld_art)) {
         @file_put_contents($sigf, $sig);

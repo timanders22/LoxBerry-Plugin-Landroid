@@ -34,6 +34,18 @@ Rückmeldungen, gern mit der Rohdatenanzeige aus dem Reiter *Test*, bitte als
 [Issue](https://github.com/timanders22/LoxBerry-Plugin-Landroid/issues). Seriennummern, Zugangsdaten und Standort sind dort
 schon unkenntlich gemacht.
 
+## Neu in 0.9.1
+
+Pflegefassung. Bedienung, Themen, Felder und Einstellungen bleiben, wie sie sind.
+
+- **Fassung des Dienstes:** Der Dienst liest seine Nummer jetzt aus der Plugindatenbank des LoxBerry, statt sie selbst
+  zu tragen. Protokoll, Reiter *Test* und die Kennung gegenüber der Cloud nennen damit immer die installierte Fassung.
+- **Zurückgestellte Uhr:** Springt die Uhr des LoxBerry zurück, etwa nach einem Start ohne Netz, gelten gemerkte
+  Zeitpunkte ab der nächsten Minute als „jetzt“. Bisher galten alte Werte des Mähers so lange als frisch, bis die
+  frühere Uhrzeit wieder erreicht war, und der halbstündliche volle MQTT-Satz blieb so lange aus.
+- **Gemeinsame Module:** Sprachausgabe 1.5.4, Sicherung 1.3.1 und Befehlsbrücke 1.0.7. Die Befehlsbrücke nimmt nach
+  einer zurückgestellten Uhr weiter Befehle über MQTT an.
+
 ## Einrichten
 
 1. Plugin installieren und den Reiter *Einstellungen* öffnen.

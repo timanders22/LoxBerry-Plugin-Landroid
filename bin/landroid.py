@@ -35,7 +35,6 @@ if HIER not in sys.path:
 
 import uhrabgleich  # noqa: E402
 
-FASSUNG = "0.9.0"
 TAKT_S = 0.25
 HERZSCHLAG_S = 20
 ANSTOSS_ABSTAND_S = 5
@@ -423,6 +422,19 @@ class Dienst:
             self.uuid = str(uuid.uuid4())
             json_schreiben(os.path.join(self.daten, "geraet.json"), {"uuid": self.uuid})
 
+    def uhr_pruefen(self):
+        jetzt = int(time.time())
+        for n in ("start_ts", "verbunden_seit", "getrennt_seit", "abruf_ts"):
+            if getattr(self, n) > jetzt:
+                setattr(self, n, jetzt)
+                self.schmutzig = True
+        for m in self.maeher.values():
+            for n in ("ts", "seit"):
+                if ganz(m.get(n), 0) > jetzt:
+                    m[n] = jetzt
+                    self.schmutzig = True
+        self.abfrage_ts = {k: min(x, jetzt + 1) for k, x in self.abfrage_ts.items()}
+
     # ---- Abrufe ----
 
     def abruf_gesperrt(self, art):
@@ -446,7 +458,7 @@ class Dienst:
         self.zaehler.d["fenster"].append(int(time.time()))
         self.zaehler.plus(art)
         self.schmutzig = True
-        kopf = {"Accept": "application/json", "User-Agent": "loxberry-plugin-landroid/" + FASSUNG}
+        kopf = {"Accept": "application/json", "User-Agent": ("loxberry-plugin-landroid/" + FASSUNG).rstrip("/")}
         inhalt = None
         if koerper is not None:
             kopf["Content-Type"] = "application/json"
@@ -829,7 +841,7 @@ class Dienst:
             m = self.maeher.get(k)
             if not m or m.get("online") == 0:
                 continue
-            letzt = max([x for x in (ganz(m.get("ts"), 0) if m.get("quelle") == "meldung" else 0, self.abfrage_ts.get(k, 0)) if x <= jetzt + 60] or [0])
+            letzt = max(ganz(m.get("ts"), 0) if m.get("quelle") == "meldung" else 0, self.abfrage_ts.get(k, 0))
             if jetzt - letzt >= n:
                 self.abfragen(k)
                 if self.unbeantwortet.get(k, 0) >= 3:
@@ -937,7 +949,7 @@ class Dienst:
             try:
                 for n in os.listdir(o):
                     p = os.path.join(o, n)
-                    if time.time() - os.path.getmtime(p) > 600:
+                    if abs(time.time() - os.path.getmtime(p)) > 600:
                         os.unlink(p)
             except OSError:
                 pass
@@ -984,6 +996,7 @@ class Dienst:
         if jetzt >= self.einst_ab:
             self.einst_ab = jetzt + 3
             self.einstellungen()
+        self.uhr_pruefen()
         self.ereignisse()
         self.auftraege()
         self.offene_pruefen()
@@ -1055,7 +1068,7 @@ class Dienst:
                 self.verbinden(ziele)
 
     def laufen(self):
-        self.log("Dienst gestartet, Fassung %s, Python %s, paho-mqtt %s." % (FASSUNG, sys.version.split()[0], paho_fassung()))
+        self.log("Dienst gestartet, Fassung %s, Python %s, paho-mqtt %s." % (FASSUNG or "unbekannt", sys.version.split()[0], paho_fassung()))
         naechstes = 0.0
         while not self.ende:
             try:
@@ -1093,6 +1106,22 @@ def wurzel_suchen():
     ok = os.path.basename(os.path.dirname(HIER)) == "plugins" and all(os.path.isdir(os.path.join(w, x, "plugins")) for x in ("config", "data")) \
         and os.path.isfile(os.path.join(w, "config", "system", "general.json"))
     return (w, os.path.basename(HIER)) if ok else (None, None)
+
+
+def fassung_lesen():
+    w, ordner = wurzel_suchen()
+    liste = (json_lesen(os.path.join(w, "data", "system", "plugindatabase.json")) or {}).get("plugins") if w else None
+    for e in liste.values() if isinstance(liste, dict) else liste if isinstance(liste, list) else []:
+        if isinstance(e, dict) and e.get("folder") == ordner and e.get("version"):
+            return str(e["version"]).strip()
+    try:
+        with open(os.path.join(os.path.dirname(HIER), "plugin.cfg"), encoding="utf-8", errors="replace") as f:
+            return next((z[8:].strip() for z in f if z.startswith("VERSION=")), "")
+    except OSError:
+        return ""
+
+
+FASSUNG = fassung_lesen()
 
 
 def pruefen():

@@ -428,7 +428,8 @@ function ld_log_if_changed($key, $line, $klasse = '', $frist = 3600) {
     $vergleich = ($klasse !== '') ? 'klasse' : 'line';
     $jetzt = ($klasse !== '') ? $klasse : $line;
     $neu = ($alt[$vergleich] === null) || ((string) $alt[$vergleich] !== (string) $jetzt);
-    $ueberfaellig = (time() - (int) $alt['ts']) >= max(60, (int) $frist);
+    $seit = time() - (int) $alt['ts'];
+    $ueberfaellig = $seit < -5 || $seit >= max(60, (int) $frist);
     if (!$neu && !$ueberfaellig) {
         $alt['zahl'] = (int) $alt['zahl'] + 1;
         ld_write_json($f, $alt);
@@ -1905,7 +1906,7 @@ function ld_lauf_vermerken($ok, array $gut = array())
 {
     $a = ld_lauf_lesen();
     $neu = array('ts' => time(), 'zaehler' => ((int) $a['zaehler'] + 1) % 1000,
-                 'ok' => $ok ? 1 : 0, 'gut' => array_fill_keys($gut, time()) + $a['gut']);
+                 'ok' => $ok ? 1 : 0, 'gut' => array_fill_keys($gut, time()) + array_map(function ($t) { return min($t, time()); }, $a['gut']));
     meld_merker_schreiben(ld_lauf_datei(), (string) json_encode($neu));
     return $neu;
 }
@@ -2240,12 +2241,7 @@ function ld_tts($cfg = null)
     if ($cfg === null) { $cfg = ld_config(); }
     list($t) = ansage_unbekannte_verwerfen(isset($cfg['tts']) && is_array($cfg['tts']) ? $cfg['tts'] : array());
     $t += array('mode' => 'aus');
-    $b = ansage_block_oder_aus($t, ld_ansage_modi());
-    $l = ansage_block_mangel();
-    if ($l && $l['block'] === null) {
-        foreach ($t as $s => $w) { if ($s !== 'mode' && !isset($l['ungueltig']['tts.' . $s])) { $b[$s] = $w; } }
-    }
-    return $b;
+    return ansage_block_oder_aus($t, ld_ansage_modi());
 }
 
 function ld_pruef_ansage(array $cfg, $offen)
@@ -2259,11 +2255,11 @@ function ld_pruef_ansage(array $cfg, $offen)
 
 function ld_ann_active($dev = 1) {
     $f = ld_paths()['tmp'] . '/ann_' . (int) $dev;
-    return (is_file($f) && time() - filemtime($f) < 600) ? 1 : 0;
+    return (is_file($f) && abs(time() - filemtime($f)) < 600) ? 1 : 0;
 }
 function ld_ptest_active() {
     $f = ld_paths()['tmp'] . '/ptest';
-    return (is_file($f) && time() - filemtime($f) < 300) ? 1 : 0;
+    return (is_file($f) && abs(time() - filemtime($f)) < 300) ? 1 : 0;
 }
 
 function ld_meldeflags($dev = 1)
@@ -2320,8 +2316,8 @@ function ld_events_check($stand = null) {
         $f = ld_tmpdir() . '/ev_' . $n . '.json';
         $prev = is_file($f) ? (json_decode((string) file_get_contents($f), true) ?: array()) : array();
         $pcode = isset($prev['code']) ? (int) $prev['code'] : -99;
-        $maeh_start = isset($prev['maeh_start']) ? (int) $prev['maeh_start'] : 0;
-        $maeh_ts = isset($prev['maeh_ts']) ? (int) $prev['maeh_ts'] : 0;
+        $maeh_start = isset($prev['maeh_start']) ? min(time(), (int) $prev['maeh_start']) : 0;
+        $maeh_ts = isset($prev['maeh_ts']) ? min(time(), (int) $prev['maeh_ts']) : 0;
         $gewollt = function ($a) use ($cfg) { return !empty($cfg['notify'][$a]) || meld_anlass_an(ld_meld_block($cfg), $a); };
         $gem_alt = ld_gemeldet_lesen($n);
         $gem = $gem_alt;
@@ -3230,7 +3226,7 @@ function ld_sicherung_mangel()
 function ld_endpunkt_probe($frisch = false)
 {
     $cache = ld_paths()['datadir'] . '/endpunkt.json';
-    if (!$frisch && is_file($cache) && time() - filemtime($cache) < 300) {
+    if (!$frisch && is_file($cache) && abs(time() - filemtime($cache)) < 300) {
         $c = ld_json_lesen($cache);
         if (isset($c['ok'])) { return $c; }
     }
