@@ -1,0 +1,3 @@
+# mosquitto_sub/_pub fuer die Befehlsbruecke, python3-paho-mqtt fuer die Verbindung zur Cloud
+python3-paho-mqtt
+mosquitto-clients

@@ -1,0 +1,37 @@
+#!/bin/sh
+# Upgrade-Marke (Regeln/06, Entscheidung des Hausherrn 18.11.2026, Frage 60; Bauart Renault-NG 2.1.37):
+# waehrend einer Aktualisierung ruht dieser Takt. preupgrade.sh legt die Marke neben dem Datenordner
+# mit der Unixzeit an, postinstall.sh oder postupgrade.sh entfernt sie. Ist sie juenger als 3600 s,
+# endet der Takt hier still, vor jedem Schreiben. Eine Marke, die 3600 s oder aelter ist, mehr als 300 s in der
+# Zukunft liegt (die Uhr kann waehrend der Aktualisierung zurueckspringen) oder keine Unixzeit enthaelt, gilt nicht - eine abgebrochene Aktualisierung legt den Takt nicht
+# fuer immer still. Liefert die Uhr keine Zahl, gilt die Marke (geschlossen ausfallen).
+UPGM_MARKE="REPLACELBPDATADIR.upgrade_laeuft"
+if [ -f "$UPGM_MARKE" ]; then
+    upgm_jetzt=$(date +%s 2>/dev/null); upgm_seit=$(cat "$UPGM_MARKE" 2>/dev/null)
+    case "$upgm_seit" in ''|*[!0-9]*) upgm_seit=0 ;; esac
+    case "$upgm_jetzt" in ''|*[!0-9]*|0) exit 0 ;; esac
+    if [ "$upgm_seit" -le $((upgm_jetzt + 300)) ] && [ $((upgm_jetzt - upgm_seit)) -lt 3600 ]; then exit 0; fi
+fi
+
+WACHE=$(bash "REPLACELBPBINDIR/dienst.sh" waechter 2>&1 </dev/null)
+WRC=$?
+ERR=$(php "REPLACELBPBINDIR/cron.php" 2>&1 >/dev/null)
+RC=$?
+[ "$RC" -eq 0 ] && [ "$WRC" -eq 0 ] && exit 0
+[ "$WRC" -eq 0 ] || ERR="Waechter rc=$WRC $WACHE $ERR"
+
+ERR=$(printf '%s' "$ERR" | tr '\n\r\t' '   ' | cut -c1-500)
+TMPD="/tmp/REPLACELBPPLUGINDIR"
+MRK="$TMPD/cron_fehler"
+mkdir -p "$TMPD" 2>/dev/null
+NEU="rc=$RC $ERR"
+ALT=""
+[ -f "$MRK" ] && ALT=$(cat "$MRK" 2>/dev/null)
+MTIME=$(date -r "$MRK" '+%s' 2>/dev/null)
+[ -n "$MTIME" ] || MTIME=0
+SEIT=$(($(date '+%s') - MTIME))
+if [ "$NEU" != "$ALT" ] || [ "$SEIT" -ge 3600 ]; then
+    printf '%s CRON %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$NEU" >> "REPLACELBPLOGDIR/landroid.log" 2>/dev/null
+    printf '%s' "$NEU" > "$MRK" 2>/dev/null
+fi
+exit 0

@@ -1,0 +1,135 @@
+#!/bin/bash
+
+# [upgrade_daten] Eine liegengebliebene Sicherung des Datenordners (gemeinsamer Baustein upgrade_daten.sh)
+# [upgrade_daten] mit abraeumen - sie kann Zugangsdaten aus dem Datenordner tragen (Regeln/06).
+case "$3" in
+    ''|.|..|*/*) ;;
+    *)  if [ -n "$5" ] && [ -d "$5/data/plugins" ] && [ -f "$5/config/system/general.json" ]; then
+            for UPGD_R in "$5/data/plugins/$3.upgrade_daten" "$5/data/plugins/$3.upgrade_daten.neu" \
+                          "$5/data/plugins/$3.upgrade_daten.alt" "$5/data/plugins/$3.upgrade_anfang" \
+                          "$5/data/plugins/$3.upgrade_anfang.neu"; do
+                [ -e "$UPGD_R" ] || [ -L "$UPGD_R" ] || continue
+                rm -rf "$UPGD_R"
+                if [ -e "$UPGD_R" ] || [ -L "$UPGD_R" ]; then
+                    echo "<WARNING> Die Sicherung des Datenordners liess sich nicht entfernen: $UPGD_R"
+                else
+                    echo "<OK> Sicherung des Datenordners entfernt: $UPGD_R"
+                fi
+            done
+        fi ;;
+esac
+
+if [ -n "$2" ] && [ "$2" != "worxlandroid" ]; then
+    echo "<INFO> Deinstallation von '$2' - dieses Skript gehoert zu 'worxlandroid' und tut nichts."
+    exit 0
+fi
+PFOLDER="${3:-worxlandroid}"
+BASE="${5:-$LBHOMEDIR}"
+case "$PFOLDER" in
+    ''|*[!A-Za-z0-9_-]*) echo "<INFO> Unzulaessiger Ordnername - es wird nichts entfernt: $PFOLDER"; exit 0 ;;
+esac
+if [ -z "$BASE" ] || [ ! -d "$BASE" ]; then
+    BASE=$(dirname "$(readlink -f "$0")")
+    STUFE=0
+    while [ "$STUFE" -lt 8 ] && [ "$BASE" != "/" ]; do
+        [ -d "$BASE/config/plugins" ] && [ -d "$BASE/data/plugins" ] && [ -f "$BASE/config/system/general.json" ] && break
+        BASE=$(dirname "$BASE")
+        STUFE=$((STUFE + 1))
+    done
+fi
+if [ -z "$BASE" ] || [ ! -d "$BASE/config/plugins" ] || [ ! -d "$BASE/data/plugins" ] \
+   || [ ! -f "$BASE/config/system/general.json" ]; then
+    echo "<WARNING> Kein LoxBerry-Wurzelverzeichnis erkannt ('$BASE') - es wird nichts entfernt."
+    echo "<WARNING> Bitte von Hand nachsehen: config/plugins/$PFOLDER.backup.json und config/plugins/$PFOLDER.backup.zugang.json."
+    exit 0
+fi
+PBIN="$BASE/bin/plugins/$PFOLDER"
+PDATA="$BASE/data/plugins/$PFOLDER"
+SKRIPT="$PBIN/landroid.py"
+
+ld_ueberschreiben() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 0
+    ld_n=$(wc -c < "$1" 2>/dev/null)
+    head -c "${ld_n:-0}" /dev/zero 2>/dev/null | dd of="$1" conv=notrunc >/dev/null 2>&1
+}
+
+BBPHP="$PBIN/befehlsbruecke.php"
+BBDIR="$PDATA/befehle"
+[ -f "$PBIN/befehlsbruecke.sh" ] && timeout 40 bash "$PBIN/befehlsbruecke.sh" stop
+BB_REST=0
+for d in /proc/[0-9]*; do
+    mapfile -d '' -t a 2>/dev/null < "$d/cmdline" || continue
+    if [ "${#a[@]}" -eq 2 ] && [ "${a[1]}" = "$BBPHP" ] && [[ "${a[0]}" =~ (^|/)php[0-9.]*$ ]]; then
+        kill -9 "${d#/proc/}" 2>/dev/null
+        BB_REST=$((BB_REST + 1))
+    fi
+done
+BB_ABOS=0
+for d in /proc/[0-9]*; do
+    read -r c 2>/dev/null < "$d/comm" || continue
+    [ "$c" = "mosquitto_sub" ] || continue
+    mapfile -d '' -t e 2>/dev/null < "$d/environ" || continue
+    for x in "${e[@]}"; do
+        if [ "$x" = "XDG_CONFIG_HOME=$BBDIR/mosquitto" ]; then kill -9 "${d#/proc/}" 2>/dev/null; BB_ABOS=$((BB_ABOS + 1)); fi
+    done
+done
+[ "$BB_REST" -gt 0 ] && echo "<WARNING> Befehlsbruecke: $BB_REST Dienst(e) erst mit kill -9 beendet."
+[ "$BB_ABOS" -gt 0 ] && echo "<WARNING> Befehlsbruecke: $BB_ABOS mosquitto_sub erst mit kill -9 beendet."
+for f in "$BBDIR/mosquitto/mosquitto_sub" "$BBDIR/mosquitto/mosquitto_pub"; do ld_ueberschreiben "$f"; done
+rm -rf "${BBDIR:?}"
+
+ld_dienste() {
+    for ld_d in /proc/[0-9]*; do
+        mapfile -d '' -t a 2>/dev/null < "$ld_d/cmdline" || continue
+        [ "${#a[@]}" -eq 2 ] || continue
+        case "${a[0]##*/}" in python|python3|python3.*) ;; *) continue ;; esac
+        if [ "${a[1]}" = "$SKRIPT" ] || [ "$(readlink -f "${a[1]}" 2>/dev/null)" = "$(readlink -f "$SKRIPT" 2>/dev/null)" ]; then
+            echo "${ld_d#/proc/}"
+        fi
+    done
+}
+[ -f "$PBIN/dienst.sh" ] && bash "$PBIN/dienst.sh" stop >/dev/null 2>&1
+REST=""
+[ -f "$SKRIPT" ] && REST=$(ld_dienste)
+if [ -n "$REST" ]; then
+    kill -9 $REST 2>/dev/null
+    sleep 1
+    if [ -n "$(ld_dienste)" ]; then
+        echo "<WARNING> Der Dienst laeuft noch: $(ld_dienste | tr '\n' ' ')"
+    else
+        echo "<INFO> Der Dienst wurde erst mit kill -9 beendet."
+    fi
+else
+    echo "<OK> Dienst angehalten."
+fi
+
+if [ -f "$PBIN/cron.php" ] && command -v php >/dev/null 2>&1; then
+    LBHOMEDIR="$BASE" LBPPLUGINDIR="$PFOLDER" timeout 60 php "$PBIN/cron.php" --mqtt-leeren 2>&1
+else
+    echo "<INFO> cron.php oder php fehlt - zurueckbehaltene MQTT-Themen wurden nicht geleert."
+fi
+
+for f in backup.json backup.zugang.json; do
+    for BK in "$BASE/config/plugins/$PFOLDER.$f" "$BASE/config/plugins/$PFOLDER.$f.alt" "$BASE/config/plugins/$PFOLDER.$f".neu.*; do
+        if [ -e "$BK" ] || [ -L "$BK" ]; then
+            ld_ueberschreiben "$BK"
+            rm -f "$BK"
+        fi
+    done
+done
+ld_ueberschreiben "$PDATA/sitzung.json"
+rm -f "$BASE/config/plugins/$PFOLDER.mqtt_stand.json" "$BASE/config/plugins/$PFOLDER.mqtt_stand.json.alt" \
+      "$BASE/config/plugins/$PFOLDER.backup.lief" "$BASE/data/plugins/$PFOLDER.upgrade_laeuft"
+rm -rf "${PDATA:?}" "/tmp/$PFOLDER"
+
+UEBRIG=""
+for F in "$BASE/config/plugins/$PFOLDER".backup.* "$BASE/config/plugins/$PFOLDER".mqtt_stand.json* "$PDATA" "/tmp/$PFOLDER"; do
+    if [ -e "$F" ] || [ -L "$F" ]; then UEBRIG="$UEBRIG $F"; fi
+done
+if [ -z "$UEBRIG" ]; then
+    echo "<OK> Sicherungen, Anmeldung und Zwischenspeicher entfernt. Den Ordner config/plugins/$PFOLDER mit dem Zugang entfernt LoxBerry im naechsten Schritt."
+else
+    echo "<WARNING> Liess sich nicht entfernen, bitte von Hand loeschen:$UEBRIG"
+fi
+echo "<INFO> Das Konto beim Hersteller und der Maeher sind davon nicht beruehrt."
+exit 0
